@@ -1,0 +1,75 @@
+name: Build ASTRALIS Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Setup Java 17 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Organize project folders automatically
+        run: |
+          mkdir -p www/css www/js www/textures
+          for f in index.html manifest.json sw.js; do
+            [ -f "$f" ] && cp "$f" "www/$f"
+          done
+          [ -f "style.css" ] && cp "style.css" "www/css/style.css"
+          for f in media.js data.js db.js haptics.js sensors.js scene3d.js lab.js app.js; do
+            [ -f "$f" ] && cp "$f" "www/js/$f"
+          done
+
+      - name: Bundle Three.js locally for 100% offline 3D APK
+        run: |
+          curl -sSL https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js -o www/js/three.min.js
+          sed -i 's|https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js|js/three.min.js|g' www/index.html
+
+      - name: Install npm dependencies
+        run: npm install
+
+      - name: Initialize & Sync Capacitor Android
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          if [ -f "android/variables.gradle" ]; then
+            sed -i 's/minSdkVersion = [0-9]*/minSdkVersion = 26/g' android/variables.gradle
+          fi
+          npx cap sync android
+
+      - name: Generate ASTRALIS Android App Icon
+        if: hashFiles('icon.png') != ''
+        run: |
+          mkdir -p assets
+          cp icon.png assets/icon.png
+          npx --yes @capacitor/assets generate --android --iconBackgroundColor '#000000' --iconBackgroundColorDark '#000000'
+
+      - name: Build Debug APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload ASTRALIS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ASTRALIS-Android-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          
